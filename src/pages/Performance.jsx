@@ -168,8 +168,8 @@ const INIT_FORM = {
 
 export default function Performance() {
   const { hasPermission } = useAuth();
-  const canWrite = hasPermission('performance.create');
-  const canDelete = hasPermission('performance.delete');
+  const canWrite = hasPermission('performance:create');
+  const canDelete = hasPermission('performance:delete');
   const [records, setRecords] = useState([]);
   const [overview, setOverview] = useState(null);
   const [employees, setEmployees] = useState([]);

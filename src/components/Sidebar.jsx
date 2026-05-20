@@ -2,7 +2,7 @@ import { NavLink, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Users, Clock, TrendingUp, DollarSign,
   CalendarDays, Building2, FileSpreadsheet, BarChart2,
-  Settings, LogOut, ChevronLeft, ChevronRight
+  Shield, Settings, LogOut, ChevronLeft, ChevronRight
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
@@ -16,6 +16,7 @@ const allLinks = [
   { to: '/leaves',       icon: CalendarDays,    label: 'Leaves',      roles: ['super_admin', 'hr_admin', 'hr_manager', 'dept_manager', 'employee', 'viewer'] },
   { to: '/departments',  icon: Building2,       label: 'Departments', roles: ['super_admin', 'hr_admin', 'viewer'] },
   { to: '/forms',        icon: FileSpreadsheet, label: 'Forms',       roles: ['super_admin', 'hr_admin'] },
+  { to: '/roles',        icon: Shield,          label: 'Roles',       roles: ['super_admin', 'hr_admin'] },
   { to: '/reports',      icon: BarChart2,       label: 'Reports',     roles: ['super_admin', 'hr_admin', 'hr_manager', 'finance', 'viewer'] },
 ];
 

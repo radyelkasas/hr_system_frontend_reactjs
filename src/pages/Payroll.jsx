@@ -14,7 +14,7 @@ import { useAuth } from '../context/AuthContext';
 
 export default function Payroll() {
   const { hasPermission } = useAuth();
-  const canManage = hasPermission('payroll.manage') || hasPermission('payroll.create');
+  const canManage = hasPermission('payroll:manage') || hasPermission('payroll:create');
   const [payrollList, setPayrollList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth() + 1);

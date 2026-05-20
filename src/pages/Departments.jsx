@@ -10,7 +10,7 @@ const COLORS = ['#7c3aed', '#2563eb', '#16a34a', '#d97706', '#dc2626', '#0891b2'
 
 export default function Departments() {
   const { hasPermission } = useAuth();
-  const canWrite = hasPermission('departments.create');
+  const canWrite = hasPermission('department:create');
   const [departments, setDepartments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);

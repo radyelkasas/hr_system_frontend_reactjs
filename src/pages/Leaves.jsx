@@ -18,9 +18,9 @@ const LEAVE_TYPES = [
 
 export default function Leaves() {
   const { hasPermission } = useAuth();
-  const canApprove = hasPermission('leaves.approve');
-  const canCreate = hasPermission('leaves.create') || hasPermission('leaves.self');
-  const canDelete = hasPermission('leaves.delete');
+  const canApprove = hasPermission('leave:approve');
+  const canCreate = hasPermission('leave:create');
+  const canDelete = hasPermission('leave:delete');
   const [leaves, setLeaves] = useState([]);
   const [balances, setBalances] = useState([]);
   const [employees, setEmployees] = useState([]);

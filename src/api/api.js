@@ -1,14 +1,229 @@
-// ─── Mock API Layer ─────────────────────────────────────────────────────────────
-// Replaces real API calls with localStorage-backed fake data.
-// Ready for backend integration: just swap this file with the real API module.
+import api, {
+  setAccessToken,
+  setRefreshToken,
+  getRefreshToken,
+  clearTokens,
+} from './axios';
 
 import {
   DEPARTMENTS, EMPLOYEES, ATTENDANCE_TODAY, ATTENDANCE_HISTORY,
   PERFORMANCE, PAYROLL, LEAVES, LEAVE_BALANCES, DASHBOARD_STATS,
-  SETTINGS, FORMS, FORM_RESPONSES, USERS,
+  SETTINGS, FORMS, FORM_RESPONSES,
 } from '../data/fakeData';
 
-// ─── LocalStorage helpers ───────────────────────────────────────────────────────
+// ─── Role Mapping (backend → frontend) ──────────────────────────────────────
+const ROLE_MAP = {
+  SUPER_ADMIN: 'super_admin',
+  HR_ADMIN: 'hr_admin',
+  HR_MANAGER: 'hr_manager',
+  DEPARTMENT_MANAGER: 'dept_manager',
+  EMPLOYEE: 'employee',
+  FINANCE_OFFICER: 'finance',
+  VIEWER: 'viewer',
+};
+
+function normalizeUser(backendUser) {
+  if (!backendUser) return null;
+  const { employee, ...rest } = backendUser;
+  return {
+    id: rest.id,
+    email: rest.email,
+    role: ROLE_MAP[rest.role] || rest.role?.toLowerCase(),
+    isActive: rest.isActive,
+    lastLogin: rest.lastLogin,
+    // Pass through permissions if the backend includes them on the user object
+    permissions: rest.permissions || [],
+    name: employee
+      ? `${employee.firstName} ${employee.lastName}`
+      : rest.email,
+    firstName: employee?.firstName,
+    lastName: employee?.lastName,
+    avatar: employee
+      ? `${employee.firstName[0]}${employee.lastName[0]}`.toUpperCase()
+      : rest.email.substring(0, 2).toUpperCase(),
+    avatarColor: '#7c3aed',
+    photoUrl: employee?.photoUrl,
+    employeeId: employee?.employeeId,
+    departmentId: employee?.departmentId,
+    jobTitle: employee?.jobTitle,
+    employee,
+  };
+}
+
+// ─── Employee normalization (backend → frontend display) ─────────────────────
+const STATUS_TO_FE = { ACTIVE: 'active', INACTIVE: 'inactive', ON_LEAVE: 'on-leave', TERMINATED: 'terminated', PROBATION: 'probation' };
+const STATUS_TO_BE = { active: 'ACTIVE', inactive: 'INACTIVE', 'on-leave': 'ON_LEAVE', terminated: 'TERMINATED', probation: 'PROBATION' };
+const EMPTYPE_TO_FE = { FULL_TIME: 'full-time', PART_TIME: 'part-time', CONTRACT: 'contract', INTERN: 'intern' };
+const EMPTYPE_TO_BE = { 'full-time': 'FULL_TIME', 'part-time': 'PART_TIME', contract: 'CONTRACT', intern: 'INTERN' };
+
+function normalizeEmployee(emp) {
+  if (!emp) return null;
+  const dateStr = (v) => v ? v.split('T')[0] : '';
+  return {
+    ...emp,
+    name: `${emp.firstName} ${emp.lastName}`,
+    employeeCode: emp.employeeId,
+    department: emp.department?.name || '',
+    departmentId: emp.department?.id || emp.departmentId || '',
+    position: emp.jobTitle,
+    salary: emp.basicSalary,
+    hireDate: dateStr(emp.joiningDate),
+    status: STATUS_TO_FE[emp.status] || emp.status?.toLowerCase(),
+    contractType: EMPTYPE_TO_FE[emp.employmentType] || emp.employmentType?.toLowerCase(),
+    realContractType: emp.contractType,
+    gender: emp.gender?.toLowerCase(),
+    birthDate: dateStr(emp.dateOfBirth),
+    email: emp.user?.email || '',
+    avatar: emp.firstName && emp.lastName
+      ? `${emp.firstName[0]}${emp.lastName[0]}`.toUpperCase() : '??',
+    avatarColor: '#7c3aed',
+    photo: emp.photoUrl,
+    emergencyName: emp.emergencyContacts?.[0]?.name || '',
+    emergencyContact: emp.emergencyContacts?.[0]?.phone || '',
+    managerName: emp.manager ? `${emp.manager.firstName} ${emp.manager.lastName}` : '',
+    managerId: emp.manager?.id || '',
+    emergencyContacts: emp.emergencyContacts || [],
+    documents: emp.documents || [],
+    performance: [],
+    payroll: [],
+    leaves: [],
+    attendance: [],
+    leaveBalance: {},
+  };
+}
+
+function denormalizeEmployee(data) {
+  const p = {};
+  if (data.firstName) p.firstName = data.firstName;
+  if (data.lastName) p.lastName = data.lastName;
+  if (data.name && !data.firstName) {
+    const parts = data.name.trim().split(/\s+/);
+    p.firstName = parts[0];
+    p.lastName = parts.slice(1).join(' ') || parts[0];
+  }
+  if (data.email) p.email = data.email;
+  if (data.password) p.password = data.password;
+  if (data.position) p.jobTitle = data.position;
+  if (data.jobTitle) p.jobTitle = data.jobTitle;
+  if (data.salary !== undefined && data.salary !== '') p.basicSalary = Number(data.salary);
+  if (data.basicSalary !== undefined) p.basicSalary = Number(data.basicSalary);
+  if (data.housingAllowance !== undefined) p.housingAllowance = Number(data.housingAllowance);
+  if (data.transportAllowance !== undefined) p.transportAllowance = Number(data.transportAllowance);
+  if (data.phone) p.phone = data.phone;
+  if (data.address) p.address = data.address;
+  if (data.nationalId) p.nationalId = data.nationalId;
+  if (data.gender) p.gender = data.gender.toUpperCase();
+  if (data.hireDate) p.joiningDate = data.hireDate;
+  if (data.joiningDate) p.joiningDate = data.joiningDate;
+  if (data.birthDate) p.dateOfBirth = data.birthDate;
+  if (data.dateOfBirth) p.dateOfBirth = data.dateOfBirth;
+  if (data.departmentId) p.departmentId = data.departmentId;
+  if (data.managerId) p.managerId = data.managerId;
+  if (data.probationEnd) p.probationEnd = data.probationEnd;
+  if (data.contractEnd) p.contractEnd = data.contractEnd;
+  if (data.status) p.status = STATUS_TO_BE[data.status] || data.status.toUpperCase().replace('-', '_');
+  if (data.contractType && EMPTYPE_TO_BE[data.contractType]) p.employmentType = EMPTYPE_TO_BE[data.contractType];
+  if (data.employmentType) p.employmentType = data.employmentType;
+  if (data.role) {
+    const REV = { super_admin: 'SUPER_ADMIN', hr_admin: 'HR_ADMIN', hr_manager: 'HR_MANAGER', dept_manager: 'DEPARTMENT_MANAGER', employee: 'EMPLOYEE', finance: 'FINANCE_OFFICER', viewer: 'VIEWER' };
+    p.role = REV[data.role] || data.role;
+  }
+  return p;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// REAL API — Auth
+// ═══════════════════════════════════════════════════════════════════════════════
+export const authAPI = {
+  async login({ email, password }) {
+    const { data: res } = await api.post('/auth/login', { email, password });
+    const { accessToken, refreshToken, user } = res.data;
+    setAccessToken(accessToken);
+    setRefreshToken(refreshToken);
+    const normalizedUser = normalizeUser(user);
+    localStorage.setItem('hr_user', JSON.stringify(normalizedUser));
+    return { data: { user: normalizedUser, accessToken, refreshToken }, message: res.message };
+  },
+
+  async me() {
+    const { data: res } = await api.get('/auth/me');
+    const normalizedUser = normalizeUser(res.data);
+    return { data: normalizedUser, message: res.message };
+  },
+
+  async logout() {
+    try {
+      await api.post('/auth/logout');
+    } finally {
+      clearTokens();
+    }
+  },
+
+  async refreshToken() {
+    const refreshToken = getRefreshToken();
+    if (!refreshToken) throw new Error('No refresh token available');
+    const { data: res } = await api.post('/auth/refresh-token', { refreshToken });
+    setAccessToken(res.data.accessToken);
+    setRefreshToken(res.data.refreshToken);
+    return res.data;
+  },
+
+  async forgotPassword(email) {
+    const { data: res } = await api.post('/auth/forgot-password', { email });
+    return { data: res.data, message: res.message };
+  },
+
+  async resetPassword({ token, password }) {
+    const { data: res } = await api.post('/auth/reset-password', { token, password });
+    return { data: res.data, message: res.message };
+  },
+
+  async changePassword({ currentPassword, newPassword }) {
+    const { data: res } = await api.post('/auth/change-password', { currentPassword, newPassword });
+    return { data: res.data, message: res.message };
+  },
+
+  async toggleUserStatus(userId) {
+    const { data: res } = await api.patch(`/auth/users/${userId}/toggle-status`);
+    return { data: res.data, message: res.message };
+  },
+};
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// REAL API — Notifications
+// ═══════════════════════════════════════════════════════════════════════════════
+export const notificationsAPI = {
+  async getAll(params = {}) {
+    const { data: res } = await api.get('/notifications', { params });
+    return { data: res.data, message: res.message, meta: res.meta };
+  },
+
+  async getUnreadCount() {
+    const { data: res } = await api.get('/notifications/unread-count');
+    return { data: res.data, message: res.message };
+  },
+
+  async markAsRead(id) {
+    const { data: res } = await api.patch(`/notifications/${id}/read`);
+    return { data: res.data, message: res.message };
+  },
+
+  async markAllAsRead() {
+    const { data: res } = await api.patch('/notifications/read-all');
+    return { data: res.data, message: res.message };
+  },
+
+  async delete(id) {
+    const { data: res } = await api.delete(`/notifications/${id}`);
+    return { data: res.data, message: res.message };
+  },
+};
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// MOCK APIs — (kept until backend endpoints are available)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// ─── LocalStorage helpers ───────────────────────────────────────────────────
 const LS = {
   get(key, fallback) {
     try { const v = localStorage.getItem(`hr_${key}`); return v ? JSON.parse(v) : fallback; }
@@ -19,7 +234,6 @@ const LS = {
   },
 };
 
-// Init localStorage from fake data on first load
 function initStore() {
   if (!LS.get('_initialized', false)) {
     LS.set('employees', EMPLOYEES);
@@ -39,108 +253,162 @@ function initStore() {
 }
 initStore();
 
-// ─── Async wrapper to simulate API delay ────────────────────────────────────────
 const delay = (ms = 200) => new Promise(r => setTimeout(r, ms));
 const ok = (data, msg = 'Success') => ({ data, message: msg, status: 200 });
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
-// ─── Auth API ───────────────────────────────────────────────────────────────────
-export const authAPI = {
-  async login({ email, password }) {
-    await delay(400);
-    const user = Object.values(USERS).find(u => u.email === email) || USERS.super_admin;
-    const token = 'fake_jwt_token_' + uid();
-    LS.set('token', token);
-    LS.set('currentUser', user);
-    return { data: { user, token }, message: 'Login successful' };
-  },
-  async register(data) {
-    await delay(400);
-    const user = { id: 'USR_' + uid(), name: data.name, email: data.email, role: data.role || 'hr_staff', avatar: data.name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase(), avatarColor: '#7c3aed' };
-    LS.set('currentUser', user);
-    LS.set('token', 'fake_jwt_token_' + uid());
-    return { data: { user, token: LS.get('token') }, message: 'Registered' };
-  },
-  async me() {
-    await delay(100);
-    return ok(LS.get('currentUser', USERS.super_admin));
-  },
-  async updateProfile(data) {
-    await delay(300);
-    const user = { ...LS.get('currentUser', USERS.super_admin), ...data };
-    LS.set('currentUser', user);
-    return ok(user);
-  },
-};
-
-// ─── Employees API ──────────────────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════════
+// REAL API — Employees
+// ═══════════════════════════════════════════════════════════════════════════════
 export const employeesAPI = {
   async getAll(params = {}) {
-    await delay(300);
-    let data = LS.get('employees', EMPLOYEES);
-    if (params.search) {
-      const q = params.search.toLowerCase();
-      data = data.filter(e => e.name?.toLowerCase().includes(q) || e.email?.toLowerCase().includes(q) || e.employeeCode?.toLowerCase().includes(q) || e.position?.toLowerCase().includes(q));
-    }
-    if (params.department) data = data.filter(e => e.department === params.department);
-    if (params.status) data = data.filter(e => e.status === params.status);
-    return ok(data);
+    const q = {};
+    if (params.search) q.search = params.search;
+    if (params.department) q.departmentId = params.department;
+    if (params.status) q.status = STATUS_TO_BE[params.status] || params.status;
+    if (params.page) q.page = params.page;
+    if (params.limit) q.limit = params.limit;
+    if (params.sortBy) q.sortBy = params.sortBy;
+    if (params.sortOrder) q.sortOrder = params.sortOrder;
+    if (params.employmentType) q.employmentType = params.employmentType;
+    const { data: res } = await api.get('/employees', { params: q });
+    return { data: (res.data || []).map(normalizeEmployee), message: res.message, meta: res.meta };
   },
+
   async getById(id) {
-    await delay(200);
-    const emps = LS.get('employees', EMPLOYEES);
-    const emp = emps.find(e => e.id === id);
-    if (!emp) throw new Error('Employee not found');
-    const perf = LS.get('performance', PERFORMANCE).filter(p => p.employeeId === id);
-    const pay = LS.get('payroll', PAYROLL).filter(p => p.employeeId === id);
-    const lvs = LS.get('leaves', LEAVES).filter(l => l.employeeId === id);
-    const att = LS.get('attendance_history', ATTENDANCE_HISTORY).filter(a => a.employeeId === id).slice(0, 30);
-    const bal = LS.get('leave_balances', LEAVE_BALANCES).find(b => b.employeeId === id) || {};
-    return ok({ ...emp, performance: perf, payroll: pay.map(p => ({ ...p, period: `${p.year}-${String(p.month).padStart(2,'0')}` })), leaves: lvs, attendance: att, leaveBalance: bal });
+    const { data: res } = await api.get(`/employees/${id}`);
+    return { data: normalizeEmployee(res.data), message: res.message };
   },
+
   async create(data) {
-    await delay(300);
-    const emps = LS.get('employees', EMPLOYEES);
-    const newEmp = { id: 'EMP_' + uid(), employeeCode: 'NEW-' + (emps.length + 1).toString().padStart(3, '0'), ...data, status: 'active', avatar: data.name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase(), avatarColor: '#7c3aed' };
-    emps.push(newEmp);
-    LS.set('employees', emps);
-    return ok(newEmp, 'Employee created');
+    const payload = denormalizeEmployee(data);
+    if (!payload.role) payload.role = 'EMPLOYEE';
+    if (!payload.employmentType) payload.employmentType = 'FULL_TIME';
+    if (!payload.contractType) payload.contractType = 'PERMANENT';
+    const { data: res } = await api.post('/employees', payload);
+    // Create returns user-centric response with nested employee
+    const emp = res.data?.employee ? normalizeEmployee({
+      ...res.data.employee,
+      user: { id: res.data.id, email: res.data.email, role: res.data.role, isActive: res.data.isActive },
+    }) : res.data;
+    return { data: emp, message: res.message };
   },
+
   async update(id, data) {
-    await delay(300);
-    const emps = LS.get('employees', EMPLOYEES);
-    const idx = emps.findIndex(e => e.id === id);
-    if (idx === -1) throw new Error('Employee not found');
-    emps[idx] = { ...emps[idx], ...data };
-    LS.set('employees', emps);
-    return ok(emps[idx], 'Employee updated');
+    const payload = denormalizeEmployee(data);
+    // Remove fields that don't belong in employee update
+    delete payload.email;
+    delete payload.password;
+    delete payload.role;
+    const { data: res } = await api.put(`/employees/${id}`, payload);
+    return { data: normalizeEmployee(res.data), message: res.message };
   },
+
   async delete(id) {
-    await delay(200);
-    let emps = LS.get('employees', EMPLOYEES);
-    emps = emps.filter(e => e.id !== id);
-    LS.set('employees', emps);
-    return ok(null, 'Employee deleted');
+    const { data: res } = await api.delete(`/employees/${id}`);
+    return { data: res.data, message: res.message };
   },
-  async bulkImport(rows) {
-    await delay(500);
-    const emps = LS.get('employees', EMPLOYEES);
-    rows.forEach((row, i) => {
-      emps.push({ id: 'EMP_' + uid() + i, employeeCode: 'IMP-' + (emps.length + 1).toString().padStart(3, '0'), ...row, status: 'active', avatar: (row.name || '??').split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase(), avatarColor: '#7c3aed' });
+
+  async uploadPhoto(id, file) {
+    const formData = new FormData();
+    formData.append('photo', file);
+    const { data: res } = await api.post(`/employees/${id}/photo`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
     });
-    LS.set('employees', emps);
-    return { message: `${rows.length} employee(s) imported successfully` };
+    return { data: res.data, message: res.message };
   },
-  async updatePhoto(id, photo) {
-    await delay(200);
-    const emps = LS.get('employees', EMPLOYEES);
-    const idx = emps.findIndex(e => e.id === id);
-    if (idx !== -1) { emps[idx].photo = photo; LS.set('employees', emps); }
-    return ok(null, 'Photo updated');
+
+  async uploadDocument(id, { file, name, type, expiryDate }) {
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('name', name);
+    formData.append('type', type);
+    if (expiryDate) formData.append('expiryDate', expiryDate);
+    const { data: res } = await api.post(`/employees/${id}/documents`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return { data: res.data, message: res.message };
+  },
+
+  async getDocuments(id) {
+    const { data: res } = await api.get(`/employees/${id}/documents`);
+    return { data: res.data, message: res.message };
+  },
+
+  async createEmergencyContact(id, data) {
+    const { data: res } = await api.post(`/employees/${id}/emergency-contacts`, data);
+    return { data: res.data, message: res.message };
+  },
+
+  async getEmergencyContacts(id) {
+    const { data: res } = await api.get(`/employees/${id}/emergency-contacts`);
+    return { data: res.data, message: res.message };
+  },
+
+  async updateEmergencyContact(id, contactId, data) {
+    const { data: res } = await api.put(`/employees/${id}/emergency-contacts/${contactId}`, data);
+    return { data: res.data, message: res.message };
+  },
+
+  async deleteEmergencyContact(id, contactId) {
+    const { data: res } = await api.delete(`/employees/${id}/emergency-contacts/${contactId}`);
+    return { data: res.data, message: res.message };
+  },
+
+  async bulkImport(rows) {
+    const results = [];
+    const errors = [];
+    for (let i = 0; i < rows.length; i++) {
+      try {
+        const payload = denormalizeEmployee(rows[i]);
+        if (!payload.role) payload.role = 'EMPLOYEE';
+        if (!payload.employmentType) payload.employmentType = 'FULL_TIME';
+        if (!payload.contractType) payload.contractType = 'PERMANENT';
+        if (!payload.password) payload.password = 'Temp@1234';
+        await api.post('/employees', payload);
+        results.push(i);
+      } catch (err) {
+        errors.push({ row: i + 1, message: err.message });
+      }
+    }
+    if (errors.length > 0 && results.length === 0) {
+      throw new Error(`Import failed. Row ${errors[0].row}: ${errors[0].message}`);
+    }
+    return { message: `${results.length} employee(s) imported successfully${errors.length ? `, ${errors.length} failed` : ''}` };
   },
 };
 
-// ─── Attendance API ─────────────────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════════
+// REAL API — RBAC (Roles)
+// ═══════════════════════════════════════════════════════════════════════════════
+export const rolesAPI = {
+  async getAll(params = {}) {
+    const { data: res } = await api.get('/users/roles', { params });
+    return { data: res.data, message: res.message, meta: res.meta };
+  },
+
+  async getById(id) {
+    const { data: res } = await api.get(`/users/roles/${id}`);
+    return { data: res.data, message: res.message };
+  },
+
+  async create(data) {
+    const { data: res } = await api.post('/users/roles', data);
+    return { data: res.data, message: res.message };
+  },
+
+  async update(id, data) {
+    const { data: res } = await api.put(`/users/roles/${id}`, data);
+    return { data: res.data, message: res.message };
+  },
+
+  async delete(id) {
+    const { data: res } = await api.delete(`/users/roles/${id}`);
+    return { data: res.data, message: res.message };
+  },
+};
+
+// ─── Attendance API (mock) ──────────────────────────────────────────────────
 export const attendanceAPI = {
   async getAll(params = {}) {
     await delay(300);
@@ -209,7 +477,7 @@ export const attendanceAPI = {
   },
 };
 
-// ─── Performance API ────────────────────────────────────────────────────────────
+// ─── Performance API (mock) ─────────────────────────────────────────────────
 export const performanceAPI = {
   async getAll(params = {}) {
     await delay(300);
@@ -268,7 +536,7 @@ export const performanceAPI = {
   },
 };
 
-// ─── Payroll API ────────────────────────────────────────────────────────────────
+// ─── Payroll API (mock) ─────────────────────────────────────────────────────
 export const payrollAPI = {
   async getAll(params = {}) {
     await delay(300);
@@ -298,7 +566,7 @@ export const payrollAPI = {
   },
 };
 
-// ─── Leaves API ─────────────────────────────────────────────────────────────────
+// ─── Leaves API (mock) ──────────────────────────────────────────────────────
 export const leavesAPI = {
   async getAll(params = {}) {
     await delay(300);
@@ -343,45 +611,143 @@ export const leavesAPI = {
   },
 };
 
-// ─── Dashboard API ──────────────────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════════
+// REAL API — Dashboard
+// ═══════════════════════════════════════════════════════════════════════════════
+function formatDayLabel(dateStr) {
+  if (!dateStr) return '';
+  const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const d = new Date(dateStr + 'T00:00:00');
+  return days[d.getDay()];
+}
+
+function formatTimeAgo(dateStr) {
+  if (!dateStr) return '';
+  const now = new Date();
+  const then = new Date(dateStr);
+  const diffMs = now - then;
+  const diffMins = Math.floor(diffMs / 60000);
+  const diffHours = Math.floor(diffMins / 60);
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffMins < 1) return 'Just now';
+  if (diffMins < 60) return `${diffMins}m ago`;
+  if (diffHours < 24) return `${diffHours}h ago`;
+  if (diffDays < 7) return `${diffDays}d ago`;
+  return then.toLocaleDateString();
+}
+
+function normalizeDashboard(data) {
+  if (!data) return {};
+  const actMap = {
+    'CREATE:Leave': 'submitted a leave request',
+    'UPDATE:Leave': 'updated a leave request',
+    'DELETE:Leave': 'cancelled a leave request',
+    'CREATE:Employee': 'added a new employee',
+    'UPDATE:Employee': 'updated an employee profile',
+    'DELETE:Employee': 'removed an employee',
+    'LOGIN:User': 'logged in',
+    'CREATE:Payroll': 'created a payroll entry',
+    'UPDATE:Payroll': 'updated payroll',
+  };
+  const iconMap = { Leave: 'calendar', Employee: 'users', User: 'clock', Payroll: 'dollar' };
+  return {
+    totalEmployees: data.employees?.totalEmployees || 0,
+    activeEmployees: data.employees?.activeEmployees || 0,
+    presentToday: data.attendance?.presentToday || 0,
+    absentToday: data.attendance?.absentToday || 0,
+    lateToday: data.attendance?.lateToday || 0,
+    onLeave: data.employees?.onLeaveToday || 0,
+    pendingLeaves: data.pendingRequests?.pendingLeaveRequests || 0,
+    pendingAbsenceReports: data.pendingRequests?.pendingAbsenceReports || 0,
+    avgPerformance: 0,
+    totalPayroll: 0,
+    performanceByDept: [],
+    ratingDist: {},
+    announcements: [],
+    departmentData: (data.departmentDistribution || []).map(d => ({
+      id: d.departmentId,
+      name: d.departmentName,
+      value: d.employeeCount,
+    })),
+    attendanceTrend: (data.attendanceTrend || []).map(t => ({
+      day: formatDayLabel(t.date),
+      present: t.presentCount,
+      absent: t.absentCount,
+      late: t.lateCount,
+    })),
+    recentActivities: (data.recentActivities || []).map(a => {
+      const name = a.user?.employee
+        ? `${a.user.employee.firstName} ${a.user.employee.lastName}`
+        : a.user?.email || 'System';
+      const key = `${a.action}:${a.entity}`;
+      const desc = actMap[key] || `${a.action.toLowerCase()}d a ${a.entity.toLowerCase()}`;
+      return {
+        id: a.id,
+        icon: iconMap[a.entity] || 'clock',
+        message: `${name} ${desc}`,
+        time: formatTimeAgo(a.createdAt),
+      };
+    }),
+    department: data.department || null,
+  };
+}
+
 export const dashboardAPI = {
-  async getStats() {
-    await delay(300);
-    return ok(LS.get('dashboard', DASHBOARD_STATS));
+  async getFullDashboard() {
+    const { data: res } = await api.get('/dashboard');
+    return { data: normalizeDashboard(res.data), message: res.message };
+  },
+  async getDepartmentDashboard(departmentId) {
+    const { data: res } = await api.get(`/dashboard/department/${departmentId}`);
+    return { data: normalizeDashboard(res.data), message: res.message };
   },
 };
 
-// ─── Departments API ────────────────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════════
+// REAL API — Departments
+// ═══════════════════════════════════════════════════════════════════════════════
+function normalizeDepartment(dept) {
+  if (!dept) return null;
+  return {
+    ...dept,
+    employeeCount: dept._count?.employees ?? 0,
+    manager: dept.manager
+      ? `${dept.manager.firstName} ${dept.manager.lastName}`
+      : null,
+    managerObj: dept.manager || null,
+  };
+}
+
 export const departmentsAPI = {
-  async getAll() {
-    await delay(200);
-    return ok(LS.get('departments', DEPARTMENTS));
+  async getAll(params = {}) {
+    const { data: res } = await api.get('/departments', { params });
+    return { data: (res.data || []).map(normalizeDepartment), message: res.message, meta: res.meta };
+  },
+  async getById(id) {
+    const { data: res } = await api.get(`/departments/${id}`);
+    return { data: normalizeDepartment(res.data), message: res.message };
   },
   async create(data) {
-    await delay(300);
-    const depts = LS.get('departments', DEPARTMENTS);
-    const newDept = { id: 'DEP_' + uid(), ...data, employeeCount: 0 };
-    depts.push(newDept);
-    LS.set('departments', depts);
-    return ok(newDept, 'Department created');
+    const { color, ...payload } = data;
+    const { data: res } = await api.post('/departments', payload);
+    return { data: normalizeDepartment(res.data), message: res.message };
   },
   async update(id, data) {
-    await delay(300);
-    const depts = LS.get('departments', DEPARTMENTS);
-    const idx = depts.findIndex(d => d.id === id);
-    if (idx !== -1) { depts[idx] = { ...depts[idx], ...data }; LS.set('departments', depts); }
-    return ok(depts[idx], 'Updated');
+    const { color, ...payload } = data;
+    const { data: res } = await api.put(`/departments/${id}`, payload);
+    return { data: normalizeDepartment(res.data), message: res.message };
   },
   async delete(id) {
-    await delay(200);
-    let depts = LS.get('departments', DEPARTMENTS);
-    depts = depts.filter(d => d.id !== id);
-    LS.set('departments', depts);
-    return ok(null, 'Deleted');
+    const { data: res } = await api.delete(`/departments/${id}`);
+    return { data: res.data, message: res.message };
+  },
+  async assignManager(id, managerId) {
+    const { data: res } = await api.patch(`/departments/${id}/manager`, { managerId });
+    return { data: normalizeDepartment(res.data), message: res.message };
   },
 };
 
-// ─── Settings API ───────────────────────────────────────────────────────────────
+// ─── Settings API (mock) ────────────────────────────────────────────────────
 export const settingsAPI = {
   async get() {
     await delay(200);
@@ -396,7 +762,7 @@ export const settingsAPI = {
   },
 };
 
-// ─── Forms API ──────────────────────────────────────────────────────────────────
+// ─── Forms API (mock) ───────────────────────────────────────────────────────
 export const formsAPI = {
   async getAll() {
     await delay(200);
@@ -434,7 +800,7 @@ export const formsAPI = {
   },
 };
 
-// ─── Public API ─────────────────────────────────────────────────────────────────
+// ─── Public API (mock) ─────────────────────────────────────────────────────
 export const publicAPI = {
   async getMetrics() {
     await delay(200);

@@ -12,7 +12,7 @@ import { format } from 'date-fns';
 
 export default function Attendance() {
   const { hasPermission } = useAuth();
-  const canWrite = hasPermission('attendance.create');
+  const canWrite = hasPermission('attendance:create');
   const [todayData, setTodayData] = useState(null);
   const [employees, setEmployees] = useState([]);
   const [attendanceList, setAttendanceList] = useState([]);

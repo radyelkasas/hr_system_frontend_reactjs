@@ -8,11 +8,14 @@ import {
 import { RadarChart, Radar, PolarGrid, PolarAngleAxis, ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
 import Header from '../components/Header';
 import { employeesAPI } from '../api/api';
+import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
 
 export default function EmployeeProfile() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { hasPermission } = useAuth();
+  const canEdit = hasPermission('employee:update');
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('overview');
@@ -81,11 +84,13 @@ export default function EmployeeProfile() {
                     {statusBadge(emp.status)}
                   </div>
                 </div>
-                <div className="flex gap-2">
-                  <Link to={`/employees`} state={{ edit: emp.id }} className="btn-secondary text-xs px-3 py-1.5">
-                    <Edit size={14} /> Edit
-                  </Link>
-                </div>
+                {canEdit && (
+                  <div className="flex gap-2">
+                    <Link to={`/employees`} state={{ edit: emp.id }} className="btn-secondary text-xs px-3 py-1.5">
+                      <Edit size={14} /> Edit
+                    </Link>
+                  </div>
+                )}
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-4">
                 <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">

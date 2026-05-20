@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, Link } from "react-router-dom";
 import {
   Eye,
   EyeOff,
@@ -195,49 +195,49 @@ export default function Login() {
 
   const demoAccounts = [
     {
-      email: "admin@hrpro.com",
+      email: "superadmin@hrsystem.com",
       role: "Super Admin",
       icon: Shield,
       color: "#7c3aed",
       desc: "Full system access",
     },
     {
-      email: "fatma@hrpro.com",
+      email: "hradmin@hrsystem.com",
       role: "HR Admin",
       icon: Users,
       color: "#ec4899",
       desc: "All HR operations",
     },
     {
-      email: "mona@hrpro.com",
+      email: "hrmanager@hrsystem.com",
       role: "HR Manager",
       icon: UserCheck,
       color: "#6366f1",
       desc: "View & approve",
     },
     {
-      email: "ahmed@hrpro.com",
+      email: "deptmanager@hrsystem.com",
       role: "Dept Manager",
       icon: Briefcase,
       color: "#2563eb",
       desc: "Department scope",
     },
     {
-      email: "omar@hrpro.com",
+      email: "finance@hrsystem.com",
       role: "Finance",
       icon: DollarSign,
       color: "#16a34a",
       desc: "Payroll & reports",
     },
     {
-      email: "sara@hrpro.com",
+      email: "employee@hrsystem.com",
       role: "Employee",
       icon: User,
       color: "#0891b2",
       desc: "Self-service only",
     },
     {
-      email: "viewer@hrpro.com",
+      email: "viewer@hrsystem.com",
       role: "Viewer",
       icon: Search,
       color: "#6b7280",
@@ -249,7 +249,7 @@ export default function Login() {
     setDemoLoading(account.email);
     setError("");
     try {
-      await login(account.email, "demo123");
+      await login(account.email, "Admin@123456");
       toast.success(`Logged in as ${account.role}`);
       navigate("/");
     } catch (err) {
@@ -376,6 +376,12 @@ export default function Login() {
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
                     Password
                   </label>
+                  <Link
+                    to="/forgot-password"
+                    className="text-xs text-purple-600 hover:text-purple-700 font-medium"
+                  >
+                    Forgot password?
+                  </Link>
                 </div>
                 <div className="relative">
                   <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-[18px] h-[18px] text-gray-400 dark:text-gray-500 pointer-events-none" />
